@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<title>طاكسي الجزائر 58 ولاية - بالفولا</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+body{margin:0;overflow:hidden;background:#87CEEB;font-family:Arial;touch-action:none}
+#ui{position:absolute;top:10px;left:10px;color:#0F0;background:#000a;padding:12px;border-radius:10px;font-size:17px}
+#wilaya{position:absolute;top:10px;right:10px;color:#FFD700;background:#000a;padding:12px;font-size:20px;font-weight:bold}
+#controls{position:absolute;bottom:20px;width:100%;display:flex;justify-content:space-between;padding:0 25px}
+.pedal{width:85px;height:85px;border-radius:50%;background:#ff000055;color:#fff;font-size:15px;border:3px solid #f00;display:flex;align-items:center;justify-content:center;font-weight:bold}
+.pedal:active{background:#ff0000aa}
+#wheel{position:absolute;bottom:35px;left:50%;transform:translateX(-50%);width:180px;height:180px;border:10px solid #444;border-radius:50%;background:linear-gradient(#333,#111);box-shadow:0 0 20px #000}
+#wheelCenter{position:absolute;top:50%;left:50%;width:35px;height:35px;background:#666;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #999}
+</style>
+<script async src="https://unpkg.com/es-module-shims@1.8.0/dist/es-module-shims.js"></script>
+<script type="importmap">{"imports": {"three": "https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="ui">💰 <span id="money">1000</span>دج | السرعة: <span id="speed">0</span>km/h</div>
+<div id="wilaya">📍 <span id="w">الجزائر العاصمة</span></div>
+
+<div id="wheel"><div id="wheelCenter"></div></div>
+<div id="controls">
+  <div class="pedal" id="brake">فرامل</div>
+  <div class="pedal" id="gas">اكسيري</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+let scene,camera,renderer,car,speed=0,angle=0,steerAngle=0;
+let gas=0,brake=0;
+
+// 58 ولاية تقريبية
+let wilayas = [
+  {name:'الجزائر العاصمة',x:0,z:50},{name:'وهران',x:-400,z:80},{name:'قسنطينة',x:300,z:-80},
+  {name:'عنابة',x:400,z:-50},{name:'سطيف',x:250,z:-50},{name:'باتنة',x:200,z:200},
+  {name:'تلمسان',x:-500,z:100},{name:'بسكرة',x:100,z:350},{name:'ورقلة',x:50,z:500},
+  {name:'تمنراست',x:0,z:700},{name:'بشار',x:-300,z:400},{name:'تيسمسيلت',x:-200,z:150},
+  {name:'سكيكدة',x:350,z:-30},{name:'غرداية',x:-50,z:400},{name:'تندوف',x:-600,z:600}
+];
+for(let i=15;i<58;i++) wilayas.push({name:'ولاية '+i,x:Math.random()*1200-600,z:Math.random()*800-200});
+
+init();
+
+function init(){
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87CEEB);
+  scene.fog = new THREE.Fog(0x87CEEB, 500, 2500);
+
+  camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 3000);
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.DirectionalLight(0xffffff, 1.2));
+  scene.add(new THREE.AmbientLight(0x404040));
+
+  // الارض
+  let ground = new THREE.Mesh(new THREE.PlaneGeometry(6000,6000), new THREE.MeshLambertMaterial({color:0xC2B280}));
+  ground.rotation.x = -Math.PI/2; scene.add(ground);
+
+  // البحر في الشمال
+  let sea = new THREE.Mesh(new THREE.PlaneGeometry(6000,1000), new THREE.MeshLambertMaterial({color:0x006994}));
+  sea.rotation.x = -Math.PI/2; sea.position.set(0,-1,-800); scene.add(sea);
+
+  // جبال
+  for(let i=0;i<60;i++){
+    let h = Math.random()*100+50;
+    let mountain = new THREE.Mesh(new THREE.ConeGeometry(50,h,8), new THREE.MeshLambertMaterial({color:0x8B7355}));
+    mountain.position.set(Math.random()*2000-1000,h/2,Math.random()*1000-500);
+    scene.add(mountain);
+  }
+
+  // بانو الولايات
+  wilayas.forEach(w=>{
+    let panel = new THREE.Mesh(new THREE.BoxGeometry(30,5,2), new THREE.MeshLambertMaterial({color:0xFF0000}));
+    panel.position.set(w.x,10,w.z); scene.add(panel);
+  });
+
+  // السيارة
+  car = new THREE.Group();
+  let body = new THREE.Mesh(new THREE.BoxGeometry(2.2,1.1,4.5), new THREE.MeshLambertMaterial({color:0xFFEB3B}));
+  car.add(body);
+  car.position.set(0,1.5,50);
+  scene.add(car);
+  camera.position.set(0,0.9,0.6);
+  car.add(camera);
+
+  setupControls();
+  animate();
+}
+
+function setupControls(){
+  // الفولا
+  let wheel = document.getElementById('wheel');
+  let dragging = false;
+  wheel.addEventListener('touchstart',()=>dragging=true);
+  wheel.addEventListener('touchend',()=>{dragging=false;steerAngle=0;wheel.style.transform='translateX(-50%) rotate(0deg)'});
+  wheel.addEventListener('touchmove',e=>{
+    if(!dragging) return;
+    let rect = wheel.getBoundingClientRect();
+    let x = e.touches[0].clientX - rect.left - rect.width/2;
+    steerAngle = Math.max(-50, Math.min(50, x/1.8)); // دورة كبيرة
+    wheel.style.transform = `translateX(-50%) rotate(${steerAngle}deg)`;
+  });
+
+  // الدواسات
+  document.getElementById('gas').addEventListener('touchstart',()=>gas=1);
+  document.getElementById('gas').addEventListener('touchend',()=>gas=0);
+  document.getElementById('brake').addEventListener('touchstart',()=>brake=1);
+  document.getElementById('brake').addEventListener('touchend',()=>brake=0);
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  
+  // فيزياء
+  if(gas) speed += 0.6;
+  if(brake) speed -= 1.2;
+  speed *= 0.96;
+  speed = Math.max(-30, Math.min(30, speed));
+  
+  // الدوران واقعي - على حساب السرعة
+  let turnFactor = 1 - Math.abs(speed)/60;
+  let turnSpeed = speed * 1.2 * (steerAngle/50) * turnFactor;
+  angle += turnSpeed;
+  
+  car.position.x += Math.sin(angle*Math.PI/180) * speed;
+  car.position.z += Math.cos(angle*Math.PI/180) * speed;
+  car.rotation.y = angle*Math.PI/180;
+  
+  document.getElementById('speed').innerText = Math.floor(Math.abs(speed*30));
+  
+  let currentW = wilayas.reduce((a,b)=> 
+    Math.hypot(car.position.x-a.x,car.position.z-a.z) < Math.hypot(car.position.x-b.x,car.position.z-b.z) ? a : b
+  );
+  document.getElementById('w').innerText = currentW.name;
+  
+  renderer.render(scene, camera);
+}
+</script>
+</body>
+</html>
